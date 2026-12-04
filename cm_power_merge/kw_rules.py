@@ -119,6 +119,7 @@ def apply_adjusted_kw(merged: pd.DataFrame, rules: RulesConfig):
     diffs = merged.loc[changed, keep].copy()
     diffs["Prior Adjusted kW"] = existing[changed]
     diffs["Calculated Adjusted kW"] = calc[changed]
+    diffs["Calculated Adjusted kW"] = diffs["Calculated Adjusted kW"].fillna(0)
     log.info("Adjusted kW (%s): %s rows; source counts: %s", rules.kw_policy, f"{len(merged):,}",
              source.value_counts().to_dict())
     log.info("Adjusted kW: %s prior-month rows differ from the recalculated value",
