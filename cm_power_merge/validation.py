@@ -154,10 +154,11 @@ def run_validations(res: PipelineResult, cfg: AppConfig) -> list:
                 .eq(r.one_u_sku.upper())
                 & (mrr != 0)
         )
+        expected = to_number(d["Bill Qty"]) * r.one_u_kw
+
         one_u_bad = d.loc[
-            validate_kw &
             one_u &
-            ((kw - r.one_u_kw).abs() > 1e-9),
+            ((kw - expected).abs() > 1e-9),
             "_SAN_"
         ]
         add("one_u_kw", one_u_bad.empty, f"{r.one_u_sku} rows are {r.one_u_kw} kW",

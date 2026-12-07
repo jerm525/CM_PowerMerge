@@ -59,16 +59,31 @@ def _rows_to_frame(cur) -> pd.DataFrame:
 
 
 def load_cm_from_sql(cfg: SqlConfig, month: date) -> pd.DataFrame:
-    log.info("Executing %s @ReportingMonth=%s", cfg.stored_proc, month)
-    with contextlib.closing(connect(cfg)) as conn:
-        cur = conn.cursor()
-        cur.execute(f"SET NOCOUNT ON; EXEC {cfg.stored_proc} @ReportingMonth = ?", month)
-        df = _rows_to_frame(cur)
-    log.info("Stored procedure returned %s rows, %s columns", f"{len(df):,}", df.shape[1])
-    print(df['Unit Price'].iloc[0])
-    print(type(df['Unit Price'].iloc[0]))
-    df['Unit Price'] = df['Unit Price'].astype(float)
-    return df
+    import time
+    import pyodbc
+    for attempt in range(3):
+        try:
+            log.info("Executing %s @ReportingMonth=%s", cfg.stored_proc, month)
+            with contextlib.closing(connect(cfg)) as conn:
+                cur = conn.cursor()
+                cur.execute(f"SET NOCOUNT ON; EXEC {cfg.stored_proc} @ReportingMonth = ?", month)
+                df = _rows_to_frame(cur)
+            log.info("Stored procedure returned %s rows, %s columns", f"{len(df):,}", df.shape[1])
+            print(df['Unit Price'].iloc[0])
+            print(type(df['Unit Price'].iloc[0]))
+            df['Unit Price'] = df['Unit Price'].astype(float)
+            return df
+        except pyodbc.OperationalError as exc:
+            if "08S01" not in str(exc):
+                raise
+
+            log.warning(
+                "Transient SQL communication failure. "
+                "Retry %s of 3.",
+                attempt + 1
+            )
+
+            time.sleep(10)
 
 
 def read_sql_frame(cfg: SqlConfig, sql: str, params=()) -> pd.DataFrame:
