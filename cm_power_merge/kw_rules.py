@@ -81,10 +81,14 @@ def compute_adjusted_kw(df: pd.DataFrame, rules: RulesConfig) -> tuple[pd.Series
     source = pd.Series("missing", index=df.index, dtype=object)
     source = source.mask(val.notna(), "calculated")
     # Apply overrides lowest priority first so the highest-priority rule is written last.
-    for mask, v, label in ((is_exempt, 0.0, "exempt_default_zero"),
-                           (is_1u, rules.one_u_kw, "override_1u_trs"),
-                           (gpm_zero, 0.0, "override_gpm0")):
-        val = val.mask(mask, v)
+    one_u_val = bill.fillna(0.0) * rules.one_u_kw
+    for mask, value, label in (
+            (is_exempt, 0.0, "exempt_default_zero"),
+            (is_1u, one_u_val, "override_1u_trs"),
+            (gpm_zero, 0.0, "override_gpm0")
+    ):
+        val = val.where(~mask, value)
+        source = source.mask(mask, label)
         source = source.mask(mask, label)
     return val.rename("Adjusted kW"), source.rename("Adjusted kW Source")
 
