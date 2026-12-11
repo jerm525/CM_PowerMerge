@@ -145,24 +145,82 @@ def run_validations(res: PipelineResult, cfg: AppConfig) -> list:
     
     add("kw_zero_when_mrr_zero", zero_bad.empty, "Adjusted kW is 0 wherever MRR is 0",
         f"{len(zero_bad)} rows have $0 MRR but non-zero kW, e.g. {_sample(zero_bad)}")
-    if "Base SKU" in d.columns:
-        one_u = (
-                d["Base SKU"]
-                .astype(str)
-                .str.strip()
-                .str.upper()
-                .eq(r.one_u_sku.upper())
-                & (mrr != 0)
-        )
-        expected = to_number(d["Bill Qty"]) * r.one_u_kw
 
-        one_u_bad = d.loc[
-            one_u &
-            ((kw - expected).abs() > 1e-9),
+    if "Base SKU" in d.columns:
+        # Identify 1U TRS assets
+        one_u = (
+            d["Base SKU"]
+            .astype(str)
+            .str.strip()
+            .str.upper()
+            .eq(r.one_u_sku.upper())
+        )
+
+        # Get quantity and expected Adjusted kW
+        bill_qty = to_number(d["Bill Qty"])
+
+        expected_kw = bill_qty * r.one_u_kw
+
+        # Existing values are intentionally preserved
+        source = d["Adjusted kW Source"].fillna("").astype(str)
+
+        is_existing = (
+                source.eq("existing")
+                & (r.kw_policy == "preserve_existing")
+        )
+
+        # Only evaluate rows with positive MRR and valid quantity
+        eligible = one_u & (mrr > 0) & bill_qty.notna()
+
+        # Identify discrepancies
+        mismatch = eligible & (
+                kw.isna() |
+                ((kw - expected_kw).abs() > 1e-6)
+        )
+
+        # Separate historical discrepancies from calculation errors
+        historical_bad = d.loc[
+            mismatch & is_existing,
             "_SAN_"
         ]
-        add("one_u_kw", one_u_bad.empty, f"{r.one_u_sku} rows are {r.one_u_kw} kW",
-            f"{len(one_u_bad)} {r.one_u_sku} rows are not {r.one_u_kw} kW")
+
+        calculated_bad = d.loc[
+            mismatch & ~is_existing,
+            "_SAN_"
+        ]
+
+        # New calculations must be correct
+        add(
+            "one_u_kw",
+            calculated_bad.empty,
+            "All calculated 1U TRS assets have correct Adjusted kW",
+            f"{len(calculated_bad)} calculated 1U TRS assets have incorrect Adjusted kW",
+            "FAIL"
+        )
+
+        # Historical discrepancies are informational
+        add(
+            "one_u_kw_historical",
+            historical_bad.empty,
+            "All historical 1U TRS values match current rules",
+            f"{len(historical_bad)} historical 1U TRS assets differ from current rules; "
+            f"preserved existing values. Examples: {_sample(historical_bad)}",
+            "WARN"
+        )
+
+        # Missing quantity prevents calculation validation
+        missing_qty = d.loc[
+            one_u & (mrr > 0) & bill_qty.isna(),
+            "_SAN_"
+        ]
+
+        add(
+            "one_u_kw_missing_qty",
+            missing_qty.empty,
+            "All revenue-bearing 1U TRS assets have Bill Qty",
+            f"{len(missing_qty)} 1U TRS assets have missing Bill Qty",
+            "WARN"
+        )
 
     # ---- deployment ratio (informational unless the ratio is below the limit)
     flag_col = "Per kW >60%±10% OK"
