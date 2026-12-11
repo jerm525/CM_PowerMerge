@@ -15,14 +15,14 @@ import pandas as pd
 
 from . import __version__
 from .cleaning import clean_pm, unswap_pm_headers
-from .columns import col_letter, swap_header_names
+from .columns import col_letter, swap_header_names, sql_to_pipeline_columns
 from .compare import compare_frames, load_output_rows
 from .config import AppConfig, default_reporting_month, load_config, name_for_month, parse_month
 from .logging_setup import get_logger, setup_logging, shutdown_logging
 from .notify import notify
 from .pipeline import run_pipeline
 from .report import write_exceptions, write_workbook
-from .sources import (load_cm_from_sql, load_excel, load_model_ref, prior_output_path)
+from .sources import (load_cm_from_sql, load_excel, load_model_ref, load_pm_from_sql)
 from .validation import overall_status, readiness_checks, run_validations
 
 log = get_logger("cli")
@@ -39,11 +39,45 @@ def cmd_run(args, cfg: AppConfig, run_id: str, collector) -> int:
     started = datetime.now()
     log.info("cm_power_merge %s starting; reporting month %s", __version__, month)
 
-    pm_path = Path(args.pm_file) if args.pm_file else (
-        cfg.paths.pm_file or prior_output_path(cfg.paths.output_dir, cfg.paths.output_name_pattern, month))
-    if not pm_path.exists():
-        raise FileNotFoundError(f"Prior-month workbook not found: {pm_path} (use --pm-file)")
-    pm_raw = unswap_pm_headers(load_excel(pm_path, cfg.paths.sheet_pm), cfg.excel.swap_headers, cfg.rules.san_column)
+    if args.pm_file:
+        # Explicit PM file takes priority
+        pm_path = Path(args.pm_file)
+
+        if not pm_path.exists():
+            raise FileNotFoundError(f"PM workbook not found: {pm_path}")
+
+        log.info("Loading PM from workbook: %s", pm_path)
+
+        pm_raw = unswap_pm_headers(
+            load_excel(pm_path, cfg.paths.sheet_pm),
+            cfg.excel.swap_headers,
+            cfg.rules.san_column
+        )
+
+        pm_source = str(pm_path)
+
+    else:
+        log.info("Loading PM from production SQL for prior reporting period")
+        pm_raw = load_pm_from_sql(cfg.sql, month)
+        pm_raw = sql_to_pipeline_columns(
+            pm_raw,
+            cfg.sql.column_map,
+            cfg.excel.swap_headers
+        )
+
+        pm_source = (
+            f"{cfg.sql.production_database}."
+            f"{cfg.sql.production_table}"
+        )
+    log.info(
+        "PM source: %s | Rows loaded: %s",
+        pm_source,
+        f"{len(pm_raw):,}"
+    )
+
+
+
+
 
     cm_file = Path(args.cm_file) if args.cm_file else cfg.paths.cm_file
     cm_raw = load_excel(cm_file, cfg.paths.sheet_cm) if cm_file else load_cm_from_sql(cfg.sql, month)
@@ -68,7 +102,7 @@ def cmd_run(args, cfg: AppConfig, run_id: str, collector) -> int:
         out_path = out_path.with_name(out_path.stem + " FAILED" + out_path.suffix)
     run_info = {
         "Run ID": run_id, "Version": __version__, "Reporting month": month,
-        "Started": started.strftime("%Y-%m-%d %H:%M:%S"), "PM file": pm_path, "CM source": cm_source,
+        "Started": started.strftime("%Y-%m-%d %H:%M:%S"), "PM source": pm_source, "CM source": cm_source,
         "Adjusted kW policy": cfg.rules.kw_policy, "Validation status": status,
         "Rows out": res.stats["out_rows"], "Customers": res.stats["customers"],
         "Total Gross Power MRR": f"{res.stats['total_mrr']:,.2f}", "Total Adjusted kW": f"{res.stats['total_kw']:,.2f}",

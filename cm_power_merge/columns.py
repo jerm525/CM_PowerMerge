@@ -160,3 +160,38 @@ def swap_header_names(columns, pairs) -> list:
     for a, b in pairs or []:
         m[a], m[b] = b, a
     return [m.get(c, c) for c in columns]
+
+def sql_to_pipeline_columns(
+    df: pd.DataFrame,
+    column_map: dict,
+    swap_pairs: list = None
+) -> pd.DataFrame:
+    """
+    Convert SQL column names to pipeline column names.
+
+    Also correct known swapped columns in the production table.
+    """
+    df = df.copy()
+
+    # Reverse Excel -> SQL mapping
+    reverse_map = {
+        sql_name: excel_name
+        for excel_name, sql_name in column_map.items()
+    }
+
+    df = df.rename(columns=reverse_map)
+
+    # Correct swapped SAN / Adjusted kW Source columns
+    if swap_pairs:
+        df.columns = swap_header_names(
+            list(df.columns),
+            swap_pairs
+        )
+
+    # Prevent ambiguous column references
+    if not df.columns.is_unique:
+        raise ValueError(
+            "SQL normalization produced duplicate column names"
+        )
+
+    return df

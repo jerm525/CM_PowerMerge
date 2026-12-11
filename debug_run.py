@@ -15,7 +15,7 @@ if __name__ == "__main__":
     main([
         "--config", "config.toml",
         "run",
-        # "--month", "2026-10",
+        # "--month", "2026-11",
         # "--pm-file", r"C:\Users\jeremy.suwinski\OneDrive - TierPoint, LLC\Shortcuts\Enterprise Data & Analytics - Documents\Projects\PowerMerge\output\CM Power Merged 2026-09.xlsx",
         # Can comment out pm-file after intial output is ran
 
