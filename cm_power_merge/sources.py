@@ -3,9 +3,9 @@ from __future__ import annotations
 
 import contextlib
 import os
-from datetime import date
 from pathlib import Path
 from typing import Optional
+from datetime import date, timedelta
 
 import pandas as pd
 
@@ -56,6 +56,54 @@ def _rows_to_frame(cur) -> pd.DataFrame:
             return pd.DataFrame()
     cols = [str(d[0]).strip() for d in cur.description]
     return pd.DataFrame.from_records([tuple(r) for r in cur.fetchall()], columns=cols)
+
+def load_pm_from_sql(cfg, month: date) -> pd.DataFrame:
+    """
+    Load the previous month's Power Commit data
+    from the production table.
+    """
+
+    previous_month = month.replace(day=1) - timedelta(days=1)
+
+    table = (
+        f"{cfg.production_database}."
+        f"{cfg.production_table}"
+    )
+
+    query = f"""
+        SELECT *
+        FROM {table}
+        WHERE TRY_CAST(reporting_month AS DATE) = ?
+    """
+
+    log.info(
+        "Loading PM from %s for %s",
+        table,
+        previous_month
+    )
+
+    with contextlib.closing(connect(cfg)) as conn:
+        cursor = conn.cursor()
+        cursor.execute(query, previous_month)
+
+        cols = [col[0] for col in cursor.description]
+        rows = cursor.fetchall()
+
+    df = pd.DataFrame.from_records(
+        [tuple(row) for row in rows],
+        columns=cols
+    )
+
+    if df.empty:
+        raise ValueError(
+            f"No PM records found in {table} "
+            f"for {previous_month}"
+        )
+
+    log.info("Loaded %s PM rows from SQL", f"{len(df):,}")
+    df = df.drop(columns=['colo_kw_ID', 'Billing_start_date', 'dc_ops_adjusted_kw'], errors="ignore")
+
+    return df
 
 
 def load_cm_from_sql(cfg: SqlConfig, month: date) -> pd.DataFrame:
