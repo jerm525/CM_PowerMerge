@@ -60,6 +60,7 @@ class SqlConfig:
     password_env: str = "CM_POWER_SQL_PASSWORD"
     stored_proc: str = "Corp_Dev.usp_ColoPowerExport"
     staging_table: str = "Corp_Dev.tbl__stg_ColoKwAudit"
+    exception_table: str = "Corp_Dev.tbl__colo_power_exceptions"
     production_database: str = "eda_lake"
     production_table: str = "xlsx_extract.tbl__xlsx_m_colo_kw_audit" #not used for connection only insert promote
     month_column: str = "reporting_month"     # SQL column holding the reporting month
