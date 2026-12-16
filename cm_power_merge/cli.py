@@ -24,6 +24,8 @@ from .pipeline import run_pipeline
 from .report import write_exceptions, write_workbook
 from .sources import (load_cm_from_sql, load_excel, load_model_ref, load_pm_from_sql)
 from .validation import overall_status, readiness_checks, run_validations
+from .exceptions import build_exception_frame
+from .sql_load import load_exceptions_to_sql
 
 log = get_logger("cli")
 
@@ -109,8 +111,12 @@ def cmd_run(args, cfg: AppConfig, run_id: str, collector) -> int:
         "PM rows": res.stats["pm_rows"], "CM rows": res.stats["cm_rows"],
         "Kept / added / churned": f"{res.stats['kept_from_pm']} / {res.stats['added_from_cm']} / {res.stats['churned']}",
     }
-    write_workbook(out_path, res, checks, run_info, list(collector.records), cfg)
-    write_exceptions(cfg.paths.output_dir / "exceptions" / f"{month:%Y-%m}", res)
+
+    exception_df = build_exception_frame(res,month,run_id)
+    load_exceptions_to_sql(exception_df,cfg.sql,cfg.sql.exception_table )
+
+    # write_workbook(out_path, res, checks, run_info, list(collector.records), cfg)
+    # write_exceptions(cfg.paths.output_dir / "exceptions" / f"{month:%Y-%m}", res)
 
     promoted = False
     if cfg.promote.load_staging or args.load_staging:

@@ -27,15 +27,12 @@ def quote_table(name: str) -> str:
         raise ValueError(f"Unsafe table name: {name!r}")
     return ".".join(f"[{p}]" for p in name.split("."))
 
-
 def quote_col(name) -> str:
     return "[" + str(name).replace("]", "]]") + "]"
-
 
 def _split(name: str):
     parts = name.split(".")
     return (parts[0], parts[1]) if len(parts) == 2 else ("dbo", parts[0])
-
 
 def infer_sql_type(s: pd.Series) -> str:
     if pd.api.types.is_bool_dtype(s):
@@ -59,12 +56,10 @@ def infer_sql_type(s: pd.Series) -> str:
     longest = vals.astype(str).str.len().max()
     return "NVARCHAR(4000)" if longest <= 4000 else "NVARCHAR(MAX)"
 
-
 def ddl_for(df: pd.DataFrame, table: str) -> str:
     lines = ["    [RunId] NVARCHAR(32) NOT NULL", "    [LoadedAt] DATETIME2 NOT NULL"]
     lines += [f"    {quote_col(c)} {infer_sql_type(df[c])} NULL" for c in df.columns]
     return f"CREATE TABLE {quote_table(table)} (\n" + ",\n".join(lines) + "\n);"
-
 
 def _convert(v, sql_type: str):
     if v is None or v is pd.NA or v is pd.NaT:
@@ -80,7 +75,6 @@ def _convert(v, sql_type: str):
     if sql_type == "BIGINT":
         return int(v)
     return float(v)
-
 
 def table_columns(cfg: SqlConfig, table: str, database: str) -> list:
     schema, name = _split(table)
@@ -144,7 +138,6 @@ def load_to_staging(df: pd.DataFrame, cfg: SqlConfig, run_id: str) -> int:
     log.info("Loaded %s rows into %s (RunId %s), eda_execution: %s", f"{loaded:,}", table, run_id,eda_execution)
     return loaded
 
-
 def promote(cfg: SqlConfig, run_id: str, month: date) -> int:
     """Replace the month in production with the staged run, atomically."""
 
@@ -188,7 +181,6 @@ def promote(cfg: SqlConfig, run_id: str, month: date) -> int:
     log.info("Promoted RunId %s to %s for %s: Inserted rows  %s", run_id, prod, month,f"{inserted:,}")
     return inserted
 
-
 def read_month(cfg: SqlConfig, which: str, month: date, run_id: Optional[str] = None) -> pd.DataFrame:
     table = cfg.staging_table if which == "stg" else cfg.production_table
     sql = f"SELECT * FROM {quote_table(table)} WHERE {quote_col(cfg.month_column)} = ?"
@@ -200,3 +192,42 @@ def read_month(cfg: SqlConfig, which: str, month: date, run_id: Optional[str] = 
         params.append(run_id)
     df = read_sql_frame(cfg, sql, params)
     return df.drop(columns=[c for c in AUDIT_COLS if c in df.columns])
+
+def load_exceptions_to_sql(
+        df,
+        cfg,
+        table="Corp_Dev.tbl__colo_power_exceptions"
+):
+    if df.empty:
+        log.info("No exceptions to load")
+        return 0
+    columns = list(df.columns)
+    col_sql = ", ".join(
+        f"[{c}]" for c in columns
+    )
+    placeholders = ", ".join(
+        "?" for _ in columns
+    )
+    sql = f"""
+        INSERT INTO {table}
+        ({col_sql})
+        VALUES ({placeholders})
+    """
+
+    rows = (
+        df.astype(object)
+        .where(pd.notna(df), None)
+        .itertuples(index=False, name=None)
+    )
+
+    with contextlib.closing(connect(cfg)) as conn:
+        cursor = conn.cursor()
+        cursor.fast_executemany = True
+        cursor.executemany(sql, list(rows))
+        conn.commit()
+    log.info(
+        "Loaded %s exception records into %s",
+        len(df),
+        table
+    )
+    return len(df)
